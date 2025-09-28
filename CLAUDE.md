@@ -1,13 +1,16 @@
 ## General
 
 1. Use Go
+2. Use TDD approach - first write tests (e2e for commands, and unit for isolated calculations / cases).
 
-## Testing
+## Architecture
 
-1. All new bot commands should be covered by e2e tests in `tests/e2e/`
-2. Use the TelegramTestHelper class for setting up mock Telegram server and bot interactions
-3. E2e tests should verify both positive and negative scenarios (valid/invalid inputs, group vs private chat restrictions)
-5. Each test should be isolated - create fresh bot instance and clean up after each test
+1. Store all permanent data in sqlite
+2. Logs should be duplicated into a log file as well as into the terminal when running the server
+
+## Libraries to use
+
+1. Use fmt package for formatting strings instead of string concatenation or std sprintf()
 
 ## Information
 
