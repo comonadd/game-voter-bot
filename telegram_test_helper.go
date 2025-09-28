@@ -142,6 +142,29 @@ func (h *TelegramTestHelper) SendGroupMessage(chatID int64, text string) {
 	h.UpdateChan <- update
 }
 
+func (h *TelegramTestHelper) SendGroupMessageAsUser(chatID int64, userID int64, firstName, username, text string) {
+	update := tele.Update{
+		ID: int(time.Now().UnixNano()),
+		Message: &tele.Message{
+			ID:   int(time.Now().UnixNano()),
+			Text: text,
+			Chat: &tele.Chat{
+				ID:    chatID,
+				Type:  tele.ChatGroup,
+				Title: "Test Group",
+			},
+			Sender: &tele.User{
+				ID:        userID,
+				FirstName: firstName,
+				Username:  username,
+			},
+			Unixtime: time.Now().Unix(),
+		},
+	}
+
+	h.UpdateChan <- update
+}
+
 func (h *TelegramTestHelper) SendCommand(chatID int64, command string) {
 	h.SendMessage(chatID, command)
 }

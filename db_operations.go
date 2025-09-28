@@ -77,6 +77,9 @@ type ConsensusItem struct {
 }
 
 // NewDB creates a new database connection
+
+type NewDBFunction func(dbPath string) (*DB, error)
+
 func NewDB(dbPath string) (*DB, error) {
 	conn, err := sql.Open("sqlite3", dbPath)
 	if err != nil {
