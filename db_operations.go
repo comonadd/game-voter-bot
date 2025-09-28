@@ -130,6 +130,7 @@ func (db *DB) initTables() error {
 		)`,
 		`CREATE TABLE IF NOT EXISTS game_votes (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			session_id TEXT NOT NULL,
 			game_id INTEGER NOT NULL,
 			user_id INTEGER NOT NULL,
 			voted_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -138,6 +139,7 @@ func (db *DB) initTables() error {
 		)`,
 		`CREATE TABLE IF NOT EXISTS time_votes (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			session_id TEXT NOT NULL,
 			time_slot_id INTEGER NOT NULL,
 			user_id INTEGER NOT NULL,
 			voted_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -322,6 +324,30 @@ func (db *DB) GetGames(sessionID string) ([]Game, error) {
 	return games, nil
 }
 
+func (db *DB) GetAllGames() ([]Game, error) {
+	query := `SELECT id, session_id, name, proposed_by, created_at
+		FROM games
+		ORDER BY created_at`
+
+	rows, err := db.conn.Query(query)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get games: %w", err)
+	}
+	defer rows.Close()
+
+	var games []Game
+	for rows.Next() {
+		var g Game
+		err := rows.Scan(&g.ID, &g.SessionID, &g.Name, &g.ProposedBy, &g.CreatedAt)
+		if err != nil {
+			return nil, fmt.Errorf("failed to scan game: %w", err)
+		}
+		games = append(games, g)
+	}
+
+	return games, nil
+}
+
 // Time Slot Operations
 
 // AddTimeSlot adds a time slot to a session
@@ -371,11 +397,11 @@ func (db *DB) GetTimeSlots(sessionID string) ([]TimeSlot, error) {
 // Voting Operations
 
 // VoteForGame adds a vote for a game
-func (db *DB) VoteForGame(gameID int, userID int64) error {
-	query := `INSERT OR IGNORE INTO game_votes (game_id, user_id, voted_at)
-		VALUES (?, ?, CURRENT_TIMESTAMP)`
+func (db *DB) VoteForGame(sessionID string, gameID int, userID int64) error {
+	query := `INSERT OR IGNORE INTO game_votes (session_id, game_id, user_id, voted_at)
+		VALUES (?, ?, ?, CURRENT_TIMESTAMP)`
 
-	_, err := db.conn.Exec(query, gameID, userID)
+	_, err := db.conn.Exec(query, sessionID, gameID, userID)
 	if err != nil {
 		return fmt.Errorf("failed to vote for game: %w", err)
 	}
@@ -384,11 +410,11 @@ func (db *DB) VoteForGame(gameID int, userID int64) error {
 }
 
 // VoteForTimeSlot adds a vote for a time slot
-func (db *DB) VoteForTimeSlot(timeSlotID int, userID int64) error {
-	query := `INSERT OR IGNORE INTO time_votes (time_slot_id, user_id, voted_at)
-		VALUES (?, ?, CURRENT_TIMESTAMP)`
+func (db *DB) VoteForTimeSlot(sessionID string, timeSlotID int, userID int64) error {
+	query := `INSERT OR IGNORE INTO time_votes (session_id, time_slot_id, user_id, voted_at)
+		VALUES (?, ?, ?, CURRENT_TIMESTAMP)`
 
-	_, err := db.conn.Exec(query, timeSlotID, userID)
+	_, err := db.conn.Exec(query, sessionID, timeSlotID, userID)
 	if err != nil {
 		return fmt.Errorf("failed to vote for time slot: %w", err)
 	}
@@ -397,10 +423,10 @@ func (db *DB) VoteForTimeSlot(timeSlotID int, userID int64) error {
 }
 
 // RemoveGameVote removes a user's vote for a game
-func (db *DB) RemoveGameVote(gameID int, userID int64) error {
-	query := `DELETE FROM game_votes WHERE game_id = ? AND user_id = ?`
+func (db *DB) RemoveGameVote(sessionID string, gameID int, userID int64) error {
+	query := `DELETE FROM game_votes WHERE session_id = ? AND game_id = ? AND user_id = ?`
 
-	_, err := db.conn.Exec(query, gameID, userID)
+	_, err := db.conn.Exec(query, sessionID, gameID, userID)
 	if err != nil {
 		return fmt.Errorf("failed to remove game vote: %w", err)
 	}
@@ -409,10 +435,10 @@ func (db *DB) RemoveGameVote(gameID int, userID int64) error {
 }
 
 // RemoveTimeVote removes a user's vote for a time slot
-func (db *DB) RemoveTimeVote(timeSlotID int, userID int64) error {
-	query := `DELETE FROM time_votes WHERE time_slot_id = ? AND user_id = ?`
+func (db *DB) RemoveTimeVote(sessionID string, timeSlotID int, userID int64) error {
+	query := `DELETE FROM time_votes WHERE session_id = ? AND time_slot_id = ? AND user_id = ?`
 
-	_, err := db.conn.Exec(query, timeSlotID, userID)
+	_, err := db.conn.Exec(query, sessionID, timeSlotID, userID)
 	if err != nil {
 		return fmt.Errorf("failed to remove time vote: %w", err)
 	}
@@ -421,13 +447,13 @@ func (db *DB) RemoveTimeVote(timeSlotID int, userID int64) error {
 }
 
 // GetGameVotes returns all votes for a specific game
-func (db *DB) GetGameVotes(gameID int) ([]GameVote, error) {
-	query := `SELECT id, game_id, user_id, voted_at
+func (db *DB) GetGameVotes(sessionID string, gameID int) ([]GameVote, error) {
+	query := `SELECT id, session_id, game_id, user_id, voted_at
 		FROM game_votes
-		WHERE game_id = ?
+		WHERE session_id = ? AND game_id = ?
 		ORDER BY voted_at`
 
-	rows, err := db.conn.Query(query, gameID)
+	rows, err := db.conn.Query(query, sessionID, gameID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get game votes: %w", err)
 	}
@@ -447,13 +473,13 @@ func (db *DB) GetGameVotes(gameID int) ([]GameVote, error) {
 }
 
 // GetTimeVotes returns all votes for a specific time slot
-func (db *DB) GetTimeVotes(timeSlotID int) ([]TimeVote, error) {
+func (db *DB) GetTimeVotes(sessionID string, timeSlotID int) ([]TimeVote, error) {
 	query := `SELECT id, time_slot_id, user_id, voted_at
 		FROM time_votes
-		WHERE time_slot_id = ?
+		WHERE time_slot_id = ? AND session_id = ?
 		ORDER BY voted_at`
 
-	rows, err := db.conn.Query(query, timeSlotID)
+	rows, err := db.conn.Query(query, timeSlotID, sessionID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get time votes: %w", err)
 	}

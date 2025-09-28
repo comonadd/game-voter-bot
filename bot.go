@@ -45,18 +45,16 @@ func Bot_Run(NewDB NewDBFunction, NewBot BotCreator) error {
 		helpText := `Available commands:
 /start - Start the bot
 /help - Show this help message
-/vote - Create a new voting session (group chats only)
-/end-vote - End the current voting session
-/results - Show current vote results
-
-To participate in voting:
-- Send 'game: GameName' to propose a game
-- Send 'time: TimeSlot' to propose a time slot
-- Send 'vote: gameID,timeID' to vote for a game and time combination`
+/vote-session-start - Create a new voting session (group chats only)
+/vote-session-end - End the current voting session
+/game <GameName> - Send to propose a game
+/time <TimeSlot> - Send to propose time
+/vote GameId,TimeId - Send to vote for game & time combination (use ids from /results)
+/results - Show current vote results`
 		return c.Send(helpText)
 	})
 
-	bot.Handle("/vote", func(c tele.Context) error {
+	bot.Handle("/vote-session-start", func(c tele.Context) error {
 		if c.Chat().Type != tele.ChatGroup && c.Chat().Type != tele.ChatSuperGroup {
 			return c.Send("Voting is only available in group chats.")
 		}
@@ -76,7 +74,7 @@ To participate in voting:
 		return c.Send(fmt.Sprintf("🗳️ Voting session started!\n\nPropose games with: game: GameName\nPropose times with: time: TimeSlot\nVote with: vote: gameID,timeID\n\nUse /results to see current status\nUse /end-vote to finish"))
 	})
 
-	bot.Handle("/end-vote", func(c tele.Context) error {
+	bot.Handle("/vote-session-end", func(c tele.Context) error {
 		session, err := db.GetActiveSession(c.Chat().ID)
 		if err != nil || session == nil {
 			return c.Send("No active voting session found.")
@@ -97,7 +95,7 @@ To participate in voting:
 			games, err := db.GetGames(sessionID)
 			if err == nil {
 				for _, game := range games {
-					votes, _ := db.GetGameVotes(game.ID)
+					votes, _ := db.GetGameVotes(sessionID, game.ID)
 					message.WriteString(fmt.Sprintf("🎮 %s: %d votes\n", game.Name, len(votes)))
 				}
 			}
@@ -106,7 +104,7 @@ To participate in voting:
 			if err == nil {
 				message.WriteString("\n")
 				for _, slot := range timeSlots {
-					votes, _ := db.GetTimeVotes(slot.ID)
+					votes, _ := db.GetTimeVotes(sessionID, slot.ID)
 					message.WriteString(fmt.Sprintf("⏰ %s: %d votes\n", slot.TimeText, len(votes)))
 				}
 			}
@@ -120,6 +118,24 @@ To participate in voting:
 			if err != nil {
 				log.Printf("Error ending session: %v", err)
 			}
+		}
+
+		return c.Send(message.String())
+	})
+
+	bot.Handle("/all-past-games", func(c tele.Context) error {
+		var message strings.Builder
+
+		message.WriteString("These are all the games that have been voted for in the past\n")
+
+		games, err := db.GetAllGames()
+		if err != nil {
+			return c.Send("Error retrieving games.")
+		}
+
+		message.WriteString("🎮 Games:\n")
+		for _, game := range games {
+			message.WriteString(fmt.Sprintf("%d. %s\n", game.ID, game.Name))
 		}
 
 		return c.Send(message.String())
@@ -148,13 +164,13 @@ To participate in voting:
 
 		message.WriteString("🎮 Games:\n")
 		for _, game := range games {
-			votes, _ := db.GetGameVotes(game.ID)
+			votes, _ := db.GetGameVotes(sessionID, game.ID)
 			message.WriteString(fmt.Sprintf("%d. %s (%d votes)\n", game.ID, game.Name, len(votes)))
 		}
 
 		message.WriteString("\n⏰ Time slots:\n")
 		for _, slot := range timeSlots {
-			votes, _ := db.GetTimeVotes(slot.ID)
+			votes, _ := db.GetTimeVotes(sessionID, slot.ID)
 			message.WriteString(fmt.Sprintf("%d. %s (%d votes)\n", slot.ID, slot.TimeText, len(votes)))
 		}
 
@@ -171,7 +187,7 @@ To participate in voting:
 		return c.Send(message.String())
 	})
 
-	bot.Handle(tele.OnText, func(c tele.Context) error {
+	bot.Handle("/game", func(c tele.Context) error {
 		text := c.Text()
 
 		session, err := db.GetActiveSession(c.Chat().ID)
@@ -187,70 +203,84 @@ To participate in voting:
 			log.Printf("Failed to add participant: %v", err)
 		}
 
-		if strings.HasPrefix(text, "game:") {
-			gameName := strings.TrimSpace(strings.TrimPrefix(text, "game:"))
-			if gameName == "" {
-				return c.Send("Please specify a game name: game: GameName")
-			}
-
-			gameID, err := db.AddGame(sessionID, gameName, c.Sender().ID)
-			if err != nil {
-				log.Printf("Failed to add game: %v", err)
-				return c.Send("Failed to add game.")
-			}
-
-			return c.Send(fmt.Sprintf("🎮 Added game: %s (ID: %d)", gameName, gameID))
+		gameName := strings.TrimSpace(strings.TrimPrefix(text, "/game"))
+		if gameName == "" {
+			return c.Send("Please specify a game name: game: GameName")
 		}
 
-		if strings.HasPrefix(text, "time:") {
-			timeText := strings.TrimSpace(strings.TrimPrefix(text, "time:"))
-			if timeText == "" {
-				return c.Send("Please specify a time slot: time: TimeSlot")
-			}
-
-			timeID, err := db.AddTimeSlot(sessionID, timeText, c.Sender().ID)
-			if err != nil {
-				log.Printf("Failed to add time slot: %v", err)
-				return c.Send("Failed to add time slot.")
-			}
-
-			return c.Send(fmt.Sprintf("⏰ Added time slot: %s (ID: %d)", timeText, timeID))
+		gameID, err := db.AddGame(sessionID, gameName, c.Sender().ID)
+		if err != nil {
+			log.Printf("Failed to add game: %v", err)
+			return c.Send("Failed to add game.")
 		}
 
-		if strings.HasPrefix(text, "vote:") {
-			voteText := strings.TrimSpace(strings.TrimPrefix(text, "vote:"))
-			parts := strings.Split(voteText, ",")
+		return c.Send(fmt.Sprintf("🎮 Added game: %s (ID: %d)", gameName, gameID))
+	})
 
-			if len(parts) != 2 {
-				return c.Send("Vote format: vote: gameID,timeID")
-			}
+	bot.Handle("/time", func(c tele.Context) error {
+		text := c.Text()
 
-			gameID, err := strconv.Atoi(strings.TrimSpace(parts[0]))
-			if err != nil {
-				return c.Send("Invalid game ID")
-			}
-
-			timeID, err := strconv.Atoi(strings.TrimSpace(parts[1]))
-			if err != nil {
-				return c.Send("Invalid time ID")
-			}
-
-			err = db.VoteForGame(gameID, c.Sender().ID)
-			if err != nil {
-				log.Printf("Failed to vote for game: %v", err)
-				return c.Send("Failed to vote for game.")
-			}
-
-			err = db.VoteForTimeSlot(timeID, c.Sender().ID)
-			if err != nil {
-				log.Printf("Failed to vote for time: %v", err)
-				return c.Send("Failed to vote for time slot.")
-			}
-
-			return c.Send(fmt.Sprintf("✅ Voted for game %d and time %d", gameID, timeID))
+		session, err := db.GetActiveSession(c.Chat().ID)
+		if err != nil || session == nil {
+			return nil
 		}
 
-		return nil
+		sessionID := session.ID
+
+		timeText := strings.TrimSpace(strings.TrimPrefix(text, "time:"))
+		if timeText == "" {
+			return c.Send("Please specify a time slot: time: TimeSlot")
+		}
+
+		timeID, err := db.AddTimeSlot(sessionID, timeText, c.Sender().ID)
+		if err != nil {
+			log.Printf("Failed to add time slot: %v", err)
+			return c.Send("Failed to add time slot.")
+		}
+
+		return c.Send(fmt.Sprintf("⏰ Added time slot: %s (ID: %d)", timeText, timeID))
+	})
+
+	bot.Handle("/vote", func(c tele.Context) error {
+		text := c.Text()
+
+		session, err := db.GetActiveSession(c.Chat().ID)
+		if err != nil || session == nil {
+			return nil
+		}
+
+		sessionID := session.ID
+
+		voteText := strings.TrimSpace(strings.TrimPrefix(text, "vote:"))
+		parts := strings.Split(voteText, ",")
+
+		if len(parts) != 2 {
+			return c.Send("Vote format: vote: gameID,timeID")
+		}
+
+		gameID, err := strconv.Atoi(strings.TrimSpace(parts[0]))
+		if err != nil {
+			return c.Send("Invalid game ID")
+		}
+
+		timeID, err := strconv.Atoi(strings.TrimSpace(parts[1]))
+		if err != nil {
+			return c.Send("Invalid time ID")
+		}
+
+		err = db.VoteForGame(sessionID, gameID, c.Sender().ID)
+		if err != nil {
+			log.Printf("Failed to vote for game: %v", err)
+			return c.Send("Failed to vote for game.")
+		}
+
+		err = db.VoteForTimeSlot(sessionID, timeID, c.Sender().ID)
+		if err != nil {
+			log.Printf("Failed to vote for time: %v", err)
+			return c.Send("Failed to vote for time slot.")
+		}
+
+		return c.Send(fmt.Sprintf("✅ Voted for game %d and time %d", gameID, timeID))
 	})
 
 	log.Println("Bot is starting...")
