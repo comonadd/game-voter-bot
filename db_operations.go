@@ -52,10 +52,11 @@ type TimeSlot struct {
 
 // GameVote represents a user's vote for a game
 type GameVote struct {
-	ID      int
-	GameID  int
-	UserID  int64
-	VotedAt time.Time
+	ID        int
+	SessionID string
+	GameID    int
+	UserID    int64
+	VotedAt   time.Time
 }
 
 // TimeVote represents a user's vote for a time slot
@@ -462,7 +463,7 @@ func (db *DB) GetGameVotes(sessionID string, gameID int) ([]GameVote, error) {
 	var votes []GameVote
 	for rows.Next() {
 		var v GameVote
-		err := rows.Scan(&v.ID, &v.GameID, &v.UserID, &v.VotedAt)
+		err := rows.Scan(&v.ID, &v.SessionID, &v.GameID, &v.UserID, &v.VotedAt)
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan game vote: %w", err)
 		}

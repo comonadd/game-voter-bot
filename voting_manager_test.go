@@ -230,7 +230,7 @@ func TestDB_VoteForGame(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := db.VoteForGame(tt.gameID, tt.userID)
+			err := db.VoteForGame(sessionID, tt.gameID, tt.userID)
 
 			if (err != nil) != tt.wantErr {
 				t.Errorf("VoteForGame() error = %v, wantErr %v", err, tt.wantErr)
@@ -239,7 +239,7 @@ func TestDB_VoteForGame(t *testing.T) {
 
 			if !tt.wantErr && tt.gameID == gameID {
 				// Verify vote was recorded using GetGameVotes
-				votes, err := db.GetGameVotes(tt.gameID)
+				votes, err := db.GetGameVotes(sessionID, tt.gameID)
 				if err != nil {
 					t.Errorf("Failed to get game votes: %v", err)
 				}
@@ -305,7 +305,7 @@ func TestDB_VoteForTimeSlot(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := db.VoteForTimeSlot(tt.timeSlotID, tt.userID)
+			err := db.VoteForTimeSlot(sessionID, tt.timeSlotID, tt.userID)
 
 			if (err != nil) != tt.wantErr {
 				t.Errorf("VoteForTimeSlot() error = %v, wantErr %v", err, tt.wantErr)
@@ -314,7 +314,7 @@ func TestDB_VoteForTimeSlot(t *testing.T) {
 
 			if !tt.wantErr && tt.timeSlotID == timeSlotID {
 				// Verify vote was recorded using GetTimeVotes
-				votes, err := db.GetTimeVotes(tt.timeSlotID)
+				votes, err := db.GetTimeVotes(sessionID, tt.timeSlotID)
 				if err != nil {
 					t.Errorf("Failed to get time votes: %v", err)
 				}
@@ -360,19 +360,19 @@ func TestDB_DuplicateVotes(t *testing.T) {
 	userID := int64(987654321)
 
 	// Vote for game first time
-	err = db.VoteForGame(gameID, userID)
+	err = db.VoteForGame(sessionID, gameID, userID)
 	if err != nil {
 		t.Fatalf("Failed to vote for game first time: %v", err)
 	}
 
 	// Try to vote for same game again - should not error but not duplicate
-	err = db.VoteForGame(gameID, userID)
+	err = db.VoteForGame(sessionID, gameID, userID)
 	if err != nil {
 		t.Errorf("VoteForGame() with duplicate should not error: %v", err)
 	}
 
 	// Verify only one game vote exists
-	gameVotes, err := db.GetGameVotes(gameID)
+	gameVotes, err := db.GetGameVotes(sessionID, gameID)
 	if err != nil {
 		t.Errorf("Failed to get game votes: %v", err)
 	}
@@ -389,19 +389,19 @@ func TestDB_DuplicateVotes(t *testing.T) {
 	}
 
 	// Vote for time slot first time
-	err = db.VoteForTimeSlot(timeSlotID, userID)
+	err = db.VoteForTimeSlot(sessionID, timeSlotID, userID)
 	if err != nil {
 		t.Fatalf("Failed to vote for time slot first time: %v", err)
 	}
 
 	// Try to vote for same time slot again - should not error but not duplicate
-	err = db.VoteForTimeSlot(timeSlotID, userID)
+	err = db.VoteForTimeSlot(sessionID, timeSlotID, userID)
 	if err != nil {
 		t.Errorf("VoteForTimeSlot() with duplicate should not error: %v", err)
 	}
 
 	// Verify only one time vote exists
-	timeVotes, err := db.GetTimeVotes(timeSlotID)
+	timeVotes, err := db.GetTimeVotes(sessionID, timeSlotID)
 	if err != nil {
 		t.Errorf("Failed to get time votes: %v", err)
 	}
@@ -443,12 +443,12 @@ func TestDB_RemoveVote(t *testing.T) {
 	userID := int64(987654321)
 
 	// Add votes to remove
-	err = db.VoteForGame(gameID, userID)
+	err = db.VoteForGame(sessionID, gameID, userID)
 	if err != nil {
 		t.Fatalf("Failed to add game vote: %v", err)
 	}
 
-	err = db.VoteForTimeSlot(timeSlotID, userID)
+	err = db.VoteForTimeSlot(sessionID, timeSlotID, userID)
 	if err != nil {
 		t.Fatalf("Failed to add time vote: %v", err)
 	}
@@ -487,9 +487,9 @@ func TestDB_RemoveVote(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var err error
 			if tt.voteType == "game" {
-				err = db.RemoveGameVote(tt.itemID, tt.userID)
+				err = db.RemoveGameVote(sessionID, tt.itemID, tt.userID)
 			} else if tt.voteType == "time" {
-				err = db.RemoveTimeVote(tt.itemID, tt.userID)
+				err = db.RemoveTimeVote(sessionID, tt.itemID, tt.userID)
 			} else {
 				t.Skip("Invalid vote type test case - using direct DB methods")
 			}
@@ -501,7 +501,7 @@ func TestDB_RemoveVote(t *testing.T) {
 
 			if !tt.wantErr && tt.name == "Remove game vote" {
 				// Verify game vote was removed using GetGameVotes
-				votes, err := db.GetGameVotes(tt.itemID)
+				votes, err := db.GetGameVotes(sessionID, tt.itemID)
 				if err != nil {
 					t.Errorf("Failed to get game votes after removal: %v", err)
 				}
@@ -521,7 +521,7 @@ func TestDB_RemoveVote(t *testing.T) {
 
 			if !tt.wantErr && tt.name == "Remove time vote" {
 				// Verify time vote was removed using GetTimeVotes
-				votes, err := db.GetTimeVotes(tt.itemID)
+				votes, err := db.GetTimeVotes(sessionID, tt.itemID)
 				if err != nil {
 					t.Errorf("Failed to get time votes after removal: %v", err)
 				}
@@ -579,47 +579,47 @@ func TestDB_MultipleUsersVoting(t *testing.T) {
 	users := []int64{111111, 222222, 333333, 444444}
 
 	// User 1 votes for game1 and time1
-	err = db.VoteForGame(game1ID, users[0])
+	err = db.VoteForGame(sessionID, game1ID, users[0])
 	if err != nil {
 		t.Errorf("Failed user 1 game vote: %v", err)
 	}
-	err = db.VoteForTimeSlot(time1ID, users[0])
+	err = db.VoteForTimeSlot(sessionID, time1ID, users[0])
 	if err != nil {
 		t.Errorf("Failed user 1 time vote: %v", err)
 	}
 
 	// User 2 votes for game1 and time1 (consensus forming)
-	err = db.VoteForGame(game1ID, users[1])
+	err = db.VoteForGame(sessionID, game1ID, users[1])
 	if err != nil {
 		t.Errorf("Failed user 2 game vote: %v", err)
 	}
-	err = db.VoteForTimeSlot(time1ID, users[1])
+	err = db.VoteForTimeSlot(sessionID, time1ID, users[1])
 	if err != nil {
 		t.Errorf("Failed user 2 time vote: %v", err)
 	}
 
 	// User 3 votes for game2 and time2
-	err = db.VoteForGame(game2ID, users[2])
+	err = db.VoteForGame(sessionID, game2ID, users[2])
 	if err != nil {
 		t.Errorf("Failed user 3 game vote: %v", err)
 	}
-	err = db.VoteForTimeSlot(time2ID, users[2])
+	err = db.VoteForTimeSlot(sessionID, time2ID, users[2])
 	if err != nil {
 		t.Errorf("Failed user 3 time vote: %v", err)
 	}
 
 	// User 4 votes for game1 and time2 (mixed preferences)
-	err = db.VoteForGame(game1ID, users[3])
+	err = db.VoteForGame(sessionID, game1ID, users[3])
 	if err != nil {
 		t.Errorf("Failed user 4 game vote: %v", err)
 	}
-	err = db.VoteForTimeSlot(time2ID, users[3])
+	err = db.VoteForTimeSlot(sessionID, time2ID, users[3])
 	if err != nil {
 		t.Errorf("Failed user 4 time vote: %v", err)
 	}
 
 	// Verify vote counts using GetGameVotes and GetTimeVotes
-	game1Votes, err := db.GetGameVotes(game1ID)
+	game1Votes, err := db.GetGameVotes(sessionID, game1ID)
 	if err != nil {
 		t.Errorf("Failed to get game 1 votes: %v", err)
 	}
@@ -627,7 +627,7 @@ func TestDB_MultipleUsersVoting(t *testing.T) {
 		t.Errorf("Expected 3 votes for game 1, got %d", len(game1Votes))
 	}
 
-	game2Votes, err := db.GetGameVotes(game2ID)
+	game2Votes, err := db.GetGameVotes(sessionID, game2ID)
 	if err != nil {
 		t.Errorf("Failed to get game 2 votes: %v", err)
 	}
@@ -635,7 +635,7 @@ func TestDB_MultipleUsersVoting(t *testing.T) {
 		t.Errorf("Expected 1 vote for game 2, got %d", len(game2Votes))
 	}
 
-	time1Votes, err := db.GetTimeVotes(time1ID)
+	time1Votes, err := db.GetTimeVotes(sessionID, time1ID)
 	if err != nil {
 		t.Errorf("Failed to get time 1 votes: %v", err)
 	}
@@ -643,7 +643,7 @@ func TestDB_MultipleUsersVoting(t *testing.T) {
 		t.Errorf("Expected 2 votes for time 1, got %d", len(time1Votes))
 	}
 
-	time2Votes, err := db.GetTimeVotes(time2ID)
+	time2Votes, err := db.GetTimeVotes(sessionID, time2ID)
 	if err != nil {
 		t.Errorf("Failed to get time 2 votes: %v", err)
 	}

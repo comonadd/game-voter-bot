@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"log"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -11,17 +10,14 @@ import (
 	tele "gopkg.in/telebot.v4"
 )
 
+const DB_NAME = "gamebot.db"
+
 type BotCreator func(settings tele.Settings) (*tele.Bot, error)
 
-func Bot_Run(NewDB NewDBFunction, NewBot BotCreator) error {
-
-	token := os.Getenv("TELEGRAM_BOT_TOKEN")
-	if token == "" {
-		log.Fatal("TELEGRAM_BOT_TOKEN environment variable is required")
-	}
+func Bot_Run(NewDB NewDBFunction, NewBot BotCreator, token string) error {
 
 	// Initialize database
-	db, err := NewDB("gamebot.db")
+	db, err := NewDB(DB_NAME)
 	if err != nil {
 		log.Fatal("Failed to initialize database:", err)
 	}
@@ -246,7 +242,7 @@ func Bot_Run(NewDB NewDBFunction, NewBot BotCreator) error {
 
 		session, err := db.GetActiveSession(c.Chat().ID)
 		if err != nil || session == nil {
-			return nil
+			return c.Send("No active voting session found.")
 		}
 
 		sessionID := session.ID
@@ -283,7 +279,6 @@ func Bot_Run(NewDB NewDBFunction, NewBot BotCreator) error {
 		return c.Send(fmt.Sprintf("✅ Voted for game %d and time %d", gameID, timeID))
 	})
 
-	log.Println("Bot is starting...")
 	bot.Start()
 
 	return nil
